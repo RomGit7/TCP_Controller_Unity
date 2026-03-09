@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Web Gamepad</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; padding: 20px; background: #222; color: white; }
+        input, button { font-size: 18px; padding: 10px; margin: 10px; border-radius: 8px; }
+        button { background: #0078D7; color: white; border: none; cursor: pointer; }
+        #status { margin-top: 20px; font-weight: bold; color: yellow; }
+    </style>
+</head>
+<body>
+    <h2>Phone Controller</h2>
+    
+    <input type="text" id="ipAddress" placeholder="Enter PC IP (e.g. 192.168.1.100)" value="192.168.1.">
+    <br>
+    <button onclick="connectAndStart()">Connect & Start Sensors</button>
+    
+    <div id="status">Status: Disconnected</div>
+    <div id="debug">L/R: 0 | F/B: 0</div>
+
+    <script>
+        let ws;
+        let isConnected = false;
+
+        function connectAndStart() {
+            // 1. Request Sensor Permissions (Mandatory for iOS 13+)
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission()
+                    .then(permissionState => {
+                        if (permissionState === 'granted') initWebSocket();
+                        else document.getElementById('status').innerText = "Sensor Permission Denied";
+                    }).catch(console.error);
+            } else {
+                // Android / Older browsers
+                initWebSocket();
+            }
+        }
+
+        function initWebSocket() {
+            const ip = document.getElementById('ipAddress').value;
+            ws = new WebSocket(`ws://${ip}:8080/`);
+
+            ws.onopen = () => {
+                isConnected = true;
+                document.getElementById('status').innerText = "Status: CONNECTED!";
+                document.getElementById('status').style.color = "lime";
+                // Start listening to the IMU
+                window.addEventListener('deviceorientation', handleOrientation);
+            };
+
+            ws.onclose = () => {
+                isConnected = false;
+                document.getElementById('status').innerText = "Status: Disconnected";
+                document.getElementById('status').style.color = "red";
+                window.removeEventListener('deviceorientation', handleOrientation);
+            };
+        }
+
+        function handleOrientation(event) {
+            if (!isConnected) return;
+
+            // Gamma = Left/Right Tilt (-90 to 90)
+            // Beta = Front/Back Tilt (-180 to 180)
+            let tiltLR = Math.round(event.gamma); 
+            let tiltFB = Math.round(event.beta);
+
+            document.getElementById('debug').innerText = `L/R: ${tiltLR} | F/B: ${tiltFB}`;
+
+            // Send lightweight string to Unity
+            ws.send(`${tiltLR},${tiltFB}`);
+        }
+    </script>
+</body>
+</html>
